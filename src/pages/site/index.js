@@ -1,12 +1,65 @@
 import React, { useState } from "react";
+import { KoiPond } from "./KoiPond";
 import emailjs from "@emailjs/browser";
 import { Helmet, HelmetProvider } from "react-helmet-async";
-import { meta, intro, projects, skills, contactConfig, socialprofils } from "../../content_option";
+import { meta, intro, experience, recommendations, projects, skills, contactConfig, socialprofils } from "../../content_option";
 import "./style.css";
 
 const RESUME = `${process.env.PUBLIC_URL}/Kartikey-Sondhi-Resume.pdf`;
 
 const pad = (n) => String(n).padStart(2, "0");
+
+const ROTATE_MS = 6000;
+
+// One recommendation at a time, crossfading to the next. The active dot's progress bar is the
+// timer: when its animation ends the next quote shows, so hovering (which pauses the bar) pauses
+// the rotation too, and with reduced motion (no animation) quotes change only on click.
+const Recommendations = ({ items }) => {
+  const [active, setActive] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const next = () => setActive((i) => (i + 1) % items.length);
+
+  return (
+    <div
+      className="recs"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
+    >
+      <div className="recs__stage">
+        {items.map((r, i) => (
+          <figure key={r.name} className={`rec${i === active ? " rec--on" : ""}`} aria-hidden={i !== active}>
+            <blockquote>“{r.quote}”</blockquote>
+            <figcaption>
+              <strong>{r.name}</strong>
+              <span>{r.title}</span>
+            </figcaption>
+          </figure>
+        ))}
+      </div>
+      <div className="recs__dots" role="tablist" aria-label="Choose a recommendation">
+        {items.map((r, i) => (
+          <button
+            key={r.name}
+            type="button"
+            role="tab"
+            aria-selected={i === active}
+            aria-label={`Recommendation from ${r.name}`}
+            className={`recs__dot${i === active ? " recs__dot--on" : ""}`}
+            onClick={() => setActive(i)}
+          >
+            {/* the bar fills while this quote is showing */}
+            <span
+              onAnimationEnd={i === active ? next : undefined}
+              style={{ animationDuration: `${ROTATE_MS}ms`, animationPlayState: paused ? "paused" : "running" }}
+            />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+};
 
 export const Site = () => {
   const [form, setForm] = useState({ name: "", email: "", message: "" });
@@ -43,10 +96,12 @@ export const Site = () => {
         <meta name="description" content={meta.description} />
       </Helmet>
       <div className="site">
+        <KoiPond />
         <div className="wrap">
           <nav className="nav">
             <a href="#top" className="nav__brand">{intro.name}</a>
             <div className="nav__links">
+              <a href="#experience">Experience</a>
               <a href="#work">Work</a>
               <a href="#resume">Resume</a>
               <a href="#skills">Skills</a>
@@ -77,22 +132,54 @@ export const Site = () => {
             </div>
           </section>
 
+          <section id="experience" className="block">
+            <div className="block__head">
+              <h2>Experience</h2>
+              <span className="caption">{pad(experience.length)} roles</span>
+            </div>
+            {experience.map((x) => (
+              <article key={x.role + x.dates} className="job">
+                <div className="job__head">
+                  <h3>{x.role}, {x.org}{x.flex && <span className="job__flex"> ({x.flex})</span>}</h3>
+                  <span className="caption">{x.dates}</span>
+                </div>
+                <p className="job__team">{x.team}</p>
+                <ul className="job__points">{x.points.map((pt) => <li key={pt}>{pt}</li>)}</ul>
+              </article>
+            ))}
+          </section>
+
           <section id="work" className="block">
             <div className="block__head">
               <h2>Selected work</h2>
               <span className="caption">{pad(projects.length)} projects</span>
             </div>
-            {projects.map((p, i) => (
-              <a key={p.title} href={p.link} target="_blank" rel="noreferrer" className="project">
-                <span className="project__n">{pad(i + 1)}</span>
-                <div className="project__name">
-                  <h3>{p.title}</h3>
-                  <p className="caption caption--olive">{p.tag}</p>
-                </div>
-                <p className="project__desc">{p.desc}</p>
-                <span className="project__arrow">↗</span>
-              </a>
-            ))}
+            {projects.map((p, i) => {
+              const body = (
+                <>
+                  <span className="project__n">{pad(i + 1)}</span>
+                  <div className="project__name">
+                    <h3>{p.title}</h3>
+                    <p className="caption caption--olive">{p.tag}</p>
+                  </div>
+                  <p className="project__desc">{p.desc}</p>
+                  <span className="project__arrow">{p.link ? "↗" : ""}</span>
+                </>
+              );
+              return p.link ? (
+                <a key={p.title} href={p.link} target="_blank" rel="noreferrer" className="project">{body}</a>
+              ) : (
+                <div key={p.title} className="project project--static">{body}</div>
+              );
+            })}
+          </section>
+
+          <section id="recommendations" className="block">
+            <div className="block__head">
+              <h2>Recommendations</h2>
+              <span className="caption">In their words</span>
+            </div>
+            <Recommendations items={recommendations} />
           </section>
 
           <section id="skills" className="block">

@@ -1,0 +1,200 @@
+import React, { useEffect, useRef } from "react";
+
+// Pixel-art koi drifting behind the page. The canvas is drawn at a fraction of the screen's
+// resolution and stretched with `image-rendering: pixelated`, so every fish is made of chunky
+// square pixels. Each fish is a chain of spine points that follow the head, which gives the
+// body its swimming wave without any sprite sheets.
+
+const PIXEL = 5; // CSS pixels per canvas pixel: bigger = chunkier
+const FISH = 7;
+const SEGMENTS = 11;
+const SPACING = 1.5;
+// body radius from head to tail, in canvas pixels
+const BODY = [2.1, 2.9, 3.2, 3.2, 2.9, 2.5, 2.1, 1.7, 1.3, 1.0, 0.8];
+
+const COLORS = {
+  outline: "#7d98dc",
+  white: "#ffffff",
+  blue: "#5b80dc",
+  sky: "#c3d3f6",
+  eye: "#2b3a66",
+};
+
+const rand = (a, b) => a + Math.random() * (b - a);
+
+// a filled disc made of whole pixels, one rectangle per row
+const disc = (ctx, cx, cy, r) => {
+  const x0 = Math.round(cx);
+  const y0 = Math.round(cy);
+  const n = Math.ceil(r);
+  for (let y = -n; y <= n; y += 1) {
+    const w = Math.floor(Math.sqrt(Math.max(0, r * r - y * y)));
+    if (r * r - y * y >= 0) ctx.fillRect(x0 - w, y0 + y, 2 * w + 1, 1);
+  }
+};
+
+// a koi's colouring: which colour each body segment gets
+const pattern = () => {
+  const blueKoi = Math.random() < 0.4;
+  const base = blueKoi ? "blue" : "white";
+  const patch = blueKoi ? "white" : Math.random() < 0.5 ? "blue" : "sky";
+  return BODY.map((_, i) => {
+    if (i === 0) return blueKoi ? "blue" : Math.random() < 0.5 ? "blue" : "white"; // head cap
+    return Math.random() < 0.38 ? patch : base;
+  });
+};
+
+const makeFish = (w, h) => {
+  const size = rand(0.75, 1.3);
+  const x = rand(0, w);
+  const y = rand(0, h);
+  const heading = rand(0, Math.PI * 2);
+  const spine = BODY.map((_, i) => ({
+    x: x - Math.cos(heading) * i * SPACING * size,
+    y: y - Math.sin(heading) * i * SPACING * size,
+  }));
+  return {
+    spine,
+    heading,
+    size,
+    speed: rand(5, 9) / size, // canvas pixels per second; small fish dart a little faster
+    phase: rand(0, 100),
+    turnA: rand(0.15, 0.35),
+    turnB: rand(0.4, 0.7),
+    colors: pattern(),
+  };
+};
+
+const step = (f, t, dt, w, h) => {
+  // wander: two slow sine waves make a heading that drifts but never jitters
+  const turn = Math.sin(t * f.turnA + f.phase) * 0.55 + Math.sin(t * f.turnB + f.phase * 1.7) * 0.3;
+  f.heading += turn * dt;
+  // the tail-beat sways the head side to side; the spine turns that into a travelling wave
+  const swim = f.heading + Math.sin(t * 5 + f.phase) * 0.35;
+  const head = f.spine[0];
+  head.x += Math.cos(swim) * f.speed * dt;
+  head.y += Math.sin(swim) * f.speed * dt;
+
+  const gap = SPACING * f.size;
+  for (let i = 1; i < f.spine.length; i += 1) {
+    const a = f.spine[i - 1];
+    const b = f.spine[i];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const d = Math.hypot(dx, dy) || 1;
+    b.x = a.x + (dx / d) * gap;
+    b.y = a.y + (dy / d) * gap;
+  }
+
+  // swim off one edge, come back on the opposite one (the whole body moves, so nothing snaps)
+  const m = 24;
+  let sx = 0;
+  let sy = 0;
+  if (head.x < -m) sx = w + 2 * m;
+  else if (head.x > w + m) sx = -(w + 2 * m);
+  if (head.y < -m) sy = h + 2 * m;
+  else if (head.y > h + m) sy = -(h + 2 * m);
+  if (sx || sy) f.spine.forEach((p) => { p.x += sx; p.y += sy; });
+};
+
+const drawFish = (ctx, f, t) => {
+  const { spine, size } = f;
+  const angleAt = (i) => {
+    const a = spine[Math.max(0, i - 1)];
+    const b = spine[Math.min(spine.length - 1, i + 1)];
+    return Math.atan2(a.y - b.y, a.x - b.x);
+  };
+  const sway = Math.sin(t * 5 + f.phase);
+
+  // fins: pectorals behind the head and a split tail, drawn first so the body sits on top
+  const fins = [];
+  const pa = angleAt(2);
+  [-1, 1].forEach((side) => {
+    const flap = 1 + 0.4 * Math.sin(t * 3 + f.phase + side);
+    fins.push({
+      x: spine[2].x + Math.cos(pa + side * 1.9) * 3.0 * size * flap,
+      y: spine[2].y + Math.sin(pa + side * 1.9) * 3.0 * size * flap,
+      r: 1.2 * size,
+    });
+  });
+  const last = spine[spine.length - 1];
+  const ta = angleAt(spine.length - 1) + Math.PI + sway * 0.5;
+  [-0.55, 0.55].forEach((spread) => {
+    fins.push({ x: last.x + Math.cos(ta + spread) * 1.8 * size, y: last.y + Math.sin(ta + spread) * 1.8 * size, r: 1.0 * size });
+    fins.push({ x: last.x + Math.cos(ta + spread) * 3.0 * size, y: last.y + Math.sin(ta + spread) * 3.0 * size, r: 0.8 * size });
+  });
+
+  // outline pass, then fill pass
+  ctx.fillStyle = COLORS.outline;
+  fins.forEach((p) => disc(ctx, p.x, p.y, p.r + 1));
+  spine.forEach((p, i) => disc(ctx, p.x, p.y, BODY[i] * size + 1));
+  ctx.fillStyle = COLORS.sky;
+  fins.forEach((p) => disc(ctx, p.x, p.y, p.r));
+  for (let i = spine.length - 1; i >= 0; i -= 1) {
+    ctx.fillStyle = COLORS[f.colors[i]];
+    disc(ctx, spine[i].x, spine[i].y, BODY[i] * size);
+  }
+
+  // eyes
+  const ha = angleAt(0);
+  ctx.fillStyle = COLORS.eye;
+  [-1, 1].forEach((side) => {
+    const ex = spine[0].x + Math.cos(ha) * 0.8 * size + Math.cos(ha + side * Math.PI / 2) * 1.5 * size;
+    const ey = spine[0].y + Math.sin(ha) * 0.8 * size + Math.sin(ha + side * Math.PI / 2) * 1.5 * size;
+    ctx.fillRect(Math.round(ex), Math.round(ey), 1, 1);
+  });
+};
+
+export const KoiPond = () => {
+  const ref = useRef(null);
+
+  useEffect(() => {
+    const canvas = ref.current;
+    const ctx = canvas.getContext("2d");
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let w = 0;
+    let h = 0;
+    let fish = [];
+    let raf = 0;
+    let last = performance.now();
+
+    const resize = () => {
+      const nw = Math.ceil(window.innerWidth / PIXEL);
+      const nh = Math.ceil(window.innerHeight / PIXEL);
+      if (fish.length) {
+        // keep fish where they are, proportionally, instead of respawning them
+        fish.forEach((f) => f.spine.forEach((p) => { p.x *= nw / w; p.y *= nh / h; }));
+      }
+      w = nw;
+      h = nh;
+      canvas.width = w;
+      canvas.height = h;
+      ctx.imageSmoothingEnabled = false;
+      if (!fish.length) fish = Array.from({ length: FISH }, () => makeFish(w, h));
+      // resizing a canvas clears it; with motion off nothing else would redraw the still fish
+      if (still) frame(performance.now());
+    };
+
+    const frame = (now) => {
+      const dt = Math.min(0.05, (now - last) / 1000); // cap the step after a background tab
+      last = now;
+      const t = now / 1000;
+      ctx.clearRect(0, 0, w, h);
+      fish.forEach((f) => {
+        if (!still) step(f, t, dt, w, h);
+        drawFish(ctx, f, still ? 0 : t);
+      });
+      if (!still) raf = requestAnimationFrame(frame);
+    };
+
+    resize();
+    window.addEventListener("resize", resize);
+    if (!still) raf = requestAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", resize);
+    };
+  }, []);
+
+  return <canvas ref={ref} className="koi" aria-hidden="true" />;
+};

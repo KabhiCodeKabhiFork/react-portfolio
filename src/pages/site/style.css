@@ -1,6 +1,9 @@
 .site{color:var(--ink);background-color:var(--paper);
   background-image:linear-gradient(var(--grid-line) 1px,transparent 1px),linear-gradient(90deg,var(--grid-line) 1px,transparent 1px);
   background-size:var(--grid) var(--grid);background-position:-1px -1px}
+/* koi swim between the grid paper and the content; solid cards and the contact block cover them */
+.koi{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;image-rendering:crisp-edges;image-rendering:pixelated;opacity:.9}
+.wrap,.contact{position:relative;z-index:1}
 .wrap{max-width:1200px;margin:0 auto;padding:0 clamp(20px,4vw,48px)}
 .square{width:8px;height:8px;background:var(--accent);display:block;flex:none}
 .caption{font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.5}
@@ -48,6 +51,38 @@
 @media (max-width:760px){
   .project{grid-template-columns:28px minmax(0,1fr) auto;padding:22px 20px}
   .project__desc{grid-column:2/3}
+}
+
+.project--static:hover{border-color:var(--line)}
+
+.job{padding:28px;margin-top:12px;background:#fff;border:1px solid var(--line)}
+.job:first-of-type{margin-top:24px}
+.job__head{display:flex;justify-content:space-between;align-items:baseline;gap:8px 24px;flex-wrap:wrap}
+.job__head h3{font-size:24px;line-height:1.15;font-weight:500;letter-spacing:-.02em;margin:0}
+.job__flex{color:var(--accent)}
+.job__team{margin:6px 0 0;font-size:15px;opacity:.55}
+.job__points{margin:16px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:8px}
+.job__points li{font-size:16px;line-height:1.5;opacity:.75;text-wrap:pretty}
+
+.recs{margin-top:24px;background:#fff;border:1px solid var(--line);padding:clamp(28px,5vw,56px) clamp(24px,5vw,64px) 28px}
+/* every quote sits in the same grid cell, so the box keeps the height of the longest one */
+.recs__stage{display:grid}
+.rec{grid-area:1/1;margin:0;display:flex;flex-direction:column;justify-content:center;gap:28px;
+  opacity:0;filter:blur(6px);transform:translateY(6px);visibility:hidden;
+  transition:opacity .9s ease,filter .9s ease,transform .9s ease,visibility 0s linear .9s}
+.rec--on{opacity:1;filter:none;transform:none;visibility:visible;transition:opacity .9s ease,filter .9s ease,transform .9s ease,visibility 0s}
+.rec blockquote{margin:0;font-size:clamp(24px,3.2vw,40px);line-height:1.2;font-weight:500;letter-spacing:-.02em;max-width:28ch;text-wrap:balance}
+.rec figcaption{display:flex;flex-direction:column;gap:4px;font-size:15px}
+.rec figcaption span{opacity:.55;line-height:1.4}
+.recs__dots{display:flex;gap:8px;margin-top:36px}
+.recs__dot{width:48px;height:20px;padding:0;border:0;background:none;cursor:pointer;display:flex;align-items:center}
+.recs__dot span{display:block;width:100%;height:2px;background:var(--line);background-image:linear-gradient(var(--accent),var(--accent));background-repeat:no-repeat;background-size:0 100%}
+.recs__dot--on span{animation:recs-fill linear forwards}
+.recs__dot:hover span{background-color:#c9c9c9}
+@keyframes recs-fill{to{background-size:100% 100%}}
+@media (prefers-reduced-motion:reduce){
+  .rec,.rec--on{transition:none;filter:none;transform:none}
+  .recs__dot--on span{animation:none;background-size:100% 100%}
 }
 
 .skills{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:24px;background:#fff;border-top:1px solid var(--line);border-left:1px solid var(--line)}
