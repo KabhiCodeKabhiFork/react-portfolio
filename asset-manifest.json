@@ -1,7 +1,7 @@
 {
   "files": {
     "main.css": "./static/css/main.68595d2e.css",
-    "main.js": "./static/js/main.1142894a.js",
+    "main.js": "./static/js/main.07c46a3a.js",
     "static/media/funktional-grotesk-italic.otf": "./static/media/funktional-grotesk-italic.eb25df7a7aca17147597.otf",
     "static/media/funktional-grotesk-medium.otf": "./static/media/funktional-grotesk-medium.c0c7c7ab5018c58d5736.otf",
     "static/media/funktional-grotesk-regular.otf": "./static/media/funktional-grotesk-regular.eb9aedd41827efe4a793.otf",
@@ -9,6 +9,6 @@
   },
   "entrypoints": [
     "static/css/main.68595d2e.css",
-    "static/js/main.1142894a.js"
+    "static/js/main.07c46a3a.js"
   ]
 }
