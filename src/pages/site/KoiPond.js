@@ -1,8 +1,8 @@
 import React, { useEffect, useRef } from "react";
 
 // Koi drawn as dots on an invisible grid, over a plain background. Each fish carries a sparse halo
-// of grey dots that shimmers as it swims. Around page content the dots fade out over a soft,
-// rounded edge, so a koi dissolves as it passes under text instead of covering it.
+// of grey dots that shimmers as it swims. Koi swim straight under plain text; around the card
+// blocks the dots fade out over a soft, rounded edge, so a koi dissolves as it passes under one.
 //
 // How it works: the koi (and their halos) are painted each frame into a tiny canvas with one pixel
 // per grid cell. The visible canvas then walks the grid and, cell by cell, draws a dot or nothing.
@@ -17,9 +17,10 @@ const FISH = 7;
 const HALO = 2.6;
 const HALO_DENSITY = 0.4;
 const HALO_MARK = "#010101"; // marks halo cells in the grid canvas; never drawn as a colour
-// Elements the dots clear away from, and how soft that edge is (CSS pixels): fully clear this far
-// inside the element, full density this far outside it.
-const CLEAR = ".nav, .hero__status, .hero__title, .hero__lede, .hero__actions, .resume, .block__head, .project, .job, .recs, .skills";
+// Blocks the koi fade out under, and how soft that edge is (CSS pixels): fully clear this far
+// inside the block, full density this far outside it. Plain text is left off the list, so the
+// koi swim straight under headings and paragraphs.
+const CLEAR = ".resume, .project, .job, .recs, .skills";
 const FADE_IN = 10;
 const FADE_OUT = 30;
 
