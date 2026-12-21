@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { KoiPond } from "./KoiPond";
 import emailjs from "@emailjs/browser";
 import { Helmet, HelmetProvider } from "react-helmet-async";
@@ -8,6 +8,17 @@ import "./style.css";
 const RESUME = `${process.env.PUBLIC_URL}/Kartikey-Sondhi-Resume.pdf`;
 
 const pad = (n) => String(n).padStart(2, "0");
+
+// Light (moss and persimmon) or dark (dusk pond): the visitor's last choice, else their system setting.
+const initialTheme = () => {
+  try {
+    const saved = window.localStorage.getItem("theme");
+    if (saved === "light" || saved === "dark") return saved;
+  } catch (e) {
+    // storage can be blocked; fall through to the system setting
+  }
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+};
 
 const ROTATE_MS = 6000;
 
@@ -65,6 +76,16 @@ export const Site = () => {
   const [form, setForm] = useState({ name: "", email: "", message: "" });
   const [status, setStatus] = useState("I reply within two days.");
   const [sending, setSending] = useState(false);
+  const [theme, setTheme] = useState(initialTheme);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem("theme", theme);
+    } catch (e) {
+      // not saved; the toggle still works for this visit
+    }
+  }, [theme]);
 
   const onField = (e) => setForm({ ...form, [e.target.name]: e.target.value });
 
@@ -96,7 +117,7 @@ export const Site = () => {
         <meta name="description" content={meta.description} />
       </Helmet>
       <div className="site">
-        <KoiPond />
+        <KoiPond theme={theme} />
         <div className="wrap">
           <nav className="nav">
             <a href="#top" className="nav__brand">{intro.name}</a>
@@ -105,6 +126,14 @@ export const Site = () => {
               <a href="#work">Work</a>
               <a href="#resume">Resume</a>
               <a href="#skills">Skills</a>
+              <button
+                type="button"
+                className="nav__theme"
+                onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+                aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+              >
+                <span aria-hidden="true" />{theme === "dark" ? "Light" : "Dark"}
+              </button>
               <a href="#contact" className="nav__cta">Contact →</a>
             </div>
           </nav>

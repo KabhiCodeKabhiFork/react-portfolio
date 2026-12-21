@@ -3,22 +3,40 @@
 @font-face{font-family:"Funktional Grotesk";src:url("./assets/fonts/funktional-grotesk-italic.otf") format("opentype");font-weight:400;font-style:italic;font-display:swap}
 
 :root{
-  --paper:#FCFAF7;
-  --surface:#FAF5F0;
-  --ink:#161A0A;
-  --line:#E2E2E2;
-  --accent:#1e53d0;
-  --accent-light:#1e53d0;
-  --clay:#1e53d0;
-  --gold:#3E61B0;
-  --grid:32px;
-  --grid-line:rgba(30,83,208,.11);
+  --paper:#f3f0e8;
+  --surface:#ebe6da;
+  --ink:#2b2a22;
+  --line:rgba(43,42,34,.16);
+  --accent:#c45a22;
+  --accent-light:#e9a77c;
+  --clay:#c45a22;
+  --gold:#c45a22;
+  --indigo:#33507f;
+  --contact-bg:#2b2a22;
+  --contact-fg:#f3f0e8;
+  --contact-fg-rgb:243,240,232;
   --font:"Funktional Grotesk",Helvetica,Arial,sans-serif;
+  color-scheme:light;
+}
+:root[data-theme="dark"]{
+  --paper:#16201e;
+  --surface:#1c2825;
+  --ink:#e8e4d8;
+  --line:rgba(232,228,216,.14);
+  --accent:#e08a4a;
+  --accent-light:#e08a4a;
+  --clay:#e08a4a;
+  --gold:#e08a4a;
+  --indigo:#8fa8d4;
+  --contact-bg:#0e1513;
+  --contact-fg:#e8e4d8;
+  --contact-fg-rgb:232,228,216;
+  color-scheme:dark;
 }
 *,*::before,*::after{box-sizing:border-box}
 html{scroll-behavior:smooth}
 body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--font);-webkit-font-smoothing:antialiased}
-::selection{background:#DCE3C8}
+::selection{background:rgba(196,90,34,.25)}
 a{color:var(--ink);text-decoration:none}
 a:hover{color:var(--accent)}
 input,textarea,button{font-family:inherit}

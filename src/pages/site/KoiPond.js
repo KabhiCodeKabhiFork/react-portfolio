@@ -1,32 +1,65 @@
 import React, { useEffect, useRef } from "react";
 
-// Pixel-art koi drifting behind the page. The canvas is drawn at a fraction of the screen's
-// resolution and stretched with `image-rendering: pixelated`, so every fish is made of chunky
-// square pixels. Each fish is a chain of spine points that follow the head, which gives the
-// body its swimming wave without any sprite sheets.
+// Koi drawn as dots on an invisible grid, over a plain background. Each fish carries a sparse halo
+// of grey dots that shimmers as it swims. Around page content the dots fade out over a soft,
+// rounded edge, so a koi dissolves as it passes under text instead of covering it.
+//
+// How it works: the koi (and their halos) are painted each frame into a tiny canvas with one pixel
+// per grid cell. The visible canvas then walks the grid and, cell by cell, draws a dot or nothing.
 
-const PIXEL = 5; // CSS pixels per canvas pixel: bigger = chunkier
+const CELL = 6; // CSS pixels per grid cell
+const FPS = 30; // the dots are deliberately steppy, so 30 frames a second is plenty
 // How far the fish move when the page scrolls, relative to the page itself. 1 moves them in step
 // with the content; below 1 they lag a little, which reads as water sitting under the page.
 const SCROLL_FOLLOW = 0.8;
 const FISH = 7;
+// grey halo around each koi: how far it reaches (grid cells) and how many of its cells get a dot
+const HALO = 2.6;
+const HALO_DENSITY = 0.4;
+const HALO_MARK = "#010101"; // marks halo cells in the grid canvas; never drawn as a colour
+// Elements the dots clear away from, and how soft that edge is (CSS pixels): fully clear this far
+// inside the element, full density this far outside it.
+const CLEAR = ".nav, .hero__status, .hero__title, .hero__lede, .hero__actions, .resume, .block__head, .project, .job, .recs, .skills";
+const FADE_IN = 10;
+const FADE_OUT = 30;
+
+const THEMES = {
+  // moss and persimmon: stone paper, orange and indigo koi
+  light: {
+    round: false,
+    dim: "#bdb6a6",
+    koi: { outline: "#8c8573", white: "#fffdf7", orange: "#d06528", blue: "#33507f" },
+    fin: { white: "#e7e1d2", orange: "#e9a77c", blue: "#93a3c2" },
+  },
+  // dusk pond: deep green water, amber and slate-blue koi
+  dark: {
+    round: true,
+    dim: "#4a5c56",
+    koi: { outline: "#0b1110", white: "#e8e4d8", orange: "#e08a4a", blue: "#5d7fae" },
+    fin: { white: "#9aa59c", orange: "#a0623a", blue: "#3f5c7a" },
+  },
+};
+
 const SPACING = 1.35;
-// body radius from head to tail, in canvas pixels: a blunt head, widest at the shoulders,
+// body radius from head to tail, in grid cells: a blunt head, widest at the shoulders,
 // then a long taper into a narrow tail stem, like a koi seen from above
 const BODY = [1.9, 2.5, 2.8, 2.9, 2.9, 2.8, 2.6, 2.4, 2.1, 1.85, 1.6, 1.35, 1.15, 0.95, 0.8, 0.7];
 
-const COLORS = {
-  outline: "#6f7fb6",
-  white: "#ffffff",
-  orange: "#f2761d",
-  blue: "#2457d6",
-  eye: "#1d2440",
-};
-// fins are thin and see-through on real koi, so they get a paler version of the fish's main colour
-const FIN = { orange: "#fbc59a", blue: "#a9bff2", white: "#e9eefb" };
-
 const rand = (a, b) => a + Math.random() * (b - a);
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const smooth = (e0, e1, x) => {
+  const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+};
+
+// stable pseudo-random number for a grid cell (and a time step)
+const hash = (x, y, z) => {
+  let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(z, 2147483647);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+// 4x4 ordered-dither thresholds
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
 
 // a filled disc made of whole pixels, one rectangle per row
 const disc = (ctx, cx, cy, r) => {
@@ -62,11 +95,11 @@ const markings = () => {
       side: rand(-1, 1), // which flank the patch sits on
     });
   }
-  return { base: v.base, patches, tancho: !!v.tancho, fin: FIN[v.base === "white" ? pick(["orange", "blue", "white"]) : v.base] };
+  return { base: v.base, patches, tancho: !!v.tancho, fin: v.base === "white" ? pick(["orange", "blue", "white"]) : v.base };
 };
 
 const makeFish = (w, h) => {
-  const size = rand(0.8, 1.25);
+  const size = rand(0.85, 1.15);
   const x = rand(0, w);
   const y = rand(0, h);
   const heading = rand(0, Math.PI * 2);
@@ -78,12 +111,25 @@ const makeFish = (w, h) => {
     spine,
     heading,
     size,
-    speed: rand(3.5, 6) / size, // canvas pixels per second: koi glide rather than dart
+    speed: rand(2.6, 4.2), // grid cells per second: koi glide rather than dart
     phase: rand(0, 100),
     turnA: rand(0.12, 0.28),
     turnB: rand(0.35, 0.6),
     look: markings(),
   };
+};
+
+// swim off one edge, come back on the opposite one (the whole body moves, so nothing snaps)
+const wrap = (f, w, h) => {
+  const head = f.spine[0];
+  const m = 24;
+  let sx = 0;
+  let sy = 0;
+  if (head.x < -m) sx = w + 2 * m;
+  else if (head.x > w + m) sx = -(w + 2 * m);
+  if (head.y < -m) sy = h + 2 * m;
+  else if (head.y > h + m) sy = -(h + 2 * m);
+  if (sx || sy) f.spine.forEach((p) => { p.x += sx; p.y += sy; });
 };
 
 const step = (f, t, dt, w, h) => {
@@ -106,24 +152,11 @@ const step = (f, t, dt, w, h) => {
     b.x = a.x + (dx / d) * gap;
     b.y = a.y + (dy / d) * gap;
   }
-
   wrap(f, w, h);
 };
 
-// swim off one edge, come back on the opposite one (the whole body moves, so nothing snaps)
-const wrap = (f, w, h) => {
-  const head = f.spine[0];
-  const m = 40;
-  let sx = 0;
-  let sy = 0;
-  if (head.x < -m) sx = w + 2 * m;
-  else if (head.x > w + m) sx = -(w + 2 * m);
-  if (head.y < -m) sy = h + 2 * m;
-  else if (head.y > h + m) sy = -(h + 2 * m);
-  if (sx || sy) f.spine.forEach((p) => { p.x += sx; p.y += sy; });
-};
-
-const drawFish = (ctx, f, t) => {
+// paint one koi into the grid-sized canvas, in the theme's colours
+const drawFish = (ctx, f, t, theme) => {
   const { spine, size, look } = f;
   const angleAt = (i) => {
     const a = spine[Math.max(0, i - 1)];
@@ -136,18 +169,11 @@ const drawFish = (ctx, f, t) => {
   });
   const sway = Math.sin(t * 3.2 + f.phase);
 
-  // Fins, drawn first so the body sits on top of their roots.
   const fins = [];
   // big rounded pectoral fins behind the head, swept back, paddling slowly
   [-1, 1].forEach((side) => {
-    const flap = 0.25 * Math.sin(t * 2.2 + f.phase + side);
-    const ang = angleAt(3) + side * (2.25 + flap);
+    const ang = angleAt(3) + side * (2.25 + 0.25 * Math.sin(t * 2.2 + f.phase + side));
     [[2.6, 1.7], [4.0, 1.6], [5.2, 1.15]].forEach(([d, r]) => fins.push({ ...at(3, ang, d), r: r * size }));
-  });
-  // small pelvic fins mid-body
-  [-1, 1].forEach((side) => {
-    const ang = angleAt(8) + side * 2.5;
-    [[2.0, 1.0], [3.0, 0.8]].forEach(([d, r]) => fins.push({ ...at(8, ang, d), r: r * size }));
   });
   // long tail in two lobes; each step along a lobe lags further behind the tail-beat, so it flows
   const lastI = spine.length - 1;
@@ -163,20 +189,18 @@ const drawFish = (ctx, f, t) => {
     });
   });
 
-  // outlines first, then fills, so every shape gets a one-pixel rim
-  ctx.fillStyle = COLORS.outline;
+  ctx.fillStyle = HALO_MARK;
+  fins.forEach((p) => disc(ctx, p.x, p.y, p.r + HALO));
+  spine.forEach((p, i) => disc(ctx, p.x, p.y, BODY[i] * size + HALO));
+  ctx.fillStyle = theme.koi.outline;
   fins.forEach((p) => disc(ctx, p.x, p.y, p.r + 1));
   spine.forEach((p, i) => disc(ctx, p.x, p.y, BODY[i] * size + 1));
-
-  ctx.fillStyle = look.fin;
+  ctx.fillStyle = theme.fin[look.fin];
   fins.forEach((p) => disc(ctx, p.x, p.y, p.r));
-
-  ctx.fillStyle = COLORS[look.base];
+  ctx.fillStyle = theme.koi[look.base];
   spine.forEach((p, i) => disc(ctx, p.x, p.y, BODY[i] * size));
-
-  // patches: offset to one flank and kept inside the body outline
   look.patches.forEach((pt) => {
-    ctx.fillStyle = COLORS[pt.color];
+    ctx.fillStyle = theme.koi[pt.color];
     for (let i = pt.from; i < Math.min(BODY.length - 1, pt.from + pt.len); i += 1) {
       const r = BODY[i] * size;
       const side = angleAt(i) + Math.PI / 2;
@@ -184,81 +208,189 @@ const drawFish = (ctx, f, t) => {
     }
   });
   if (look.tancho) {
-    ctx.fillStyle = COLORS.orange;
+    ctx.fillStyle = theme.koi.orange;
     disc(ctx, spine[1].x, spine[1].y, 1.3 * size);
   }
-
-  // eyes on the sides of the head
-  const ha = angleAt(0);
-  ctx.fillStyle = COLORS.eye;
-  [-1, 1].forEach((side) => {
-    const e = at(0, ha + side * 1.2, 1.7);
-    ctx.fillRect(Math.round(e.x), Math.round(e.y), 1, 1);
-  });
 };
 
-export const KoiPond = () => {
+// One small pre-drawn image per dot colour and size; stamping these is much faster than
+// drawing thousands of circles every frame.
+const makeSprites = (theme, dpr) => {
+  const cache = new Map();
+  return (color, r) => {
+    const key = color + r;
+    if (cache.has(key)) return cache.get(key);
+    const px = Math.ceil(CELL * dpr);
+    const c = document.createElement("canvas");
+    c.width = px;
+    c.height = px;
+    const g = c.getContext("2d");
+    g.fillStyle = color;
+    const rr = r * dpr;
+    if (theme.round) {
+      g.beginPath();
+      g.arc(px / 2, px / 2, rr, 0, Math.PI * 2);
+      g.fill();
+    } else {
+      g.fillRect(Math.round(px / 2 - rr), Math.round(px / 2 - rr), Math.round(2 * rr), Math.round(2 * rr));
+    }
+    cache.set(key, c);
+    return c;
+  };
+};
+
+export const KoiPond = ({ theme = "light" }) => {
   const ref = useRef(null);
+  const themeRef = useRef(theme);
+  const redrawRef = useRef(() => {});
+
+  useEffect(() => {
+    themeRef.current = theme;
+    redrawRef.current();
+  }, [theme]);
 
   useEffect(() => {
     const canvas = ref.current;
     const ctx = canvas.getContext("2d");
+    const field = document.createElement("canvas");
+    const fctx = field.getContext("2d", { willReadFrequently: true });
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let w = 0;
-    let h = 0;
+    let W = 0;
+    let H = 0;
+    let gw = 0;
+    let gh = 0;
+    let dpr = 1;
     let fish = [];
+    let mask = new Float32Array(0);
+    let sprites = null;
+    let spriteTheme = null;
     let raf = 0;
     let last = performance.now();
+    let lastDraw = 0;
     let scrollY = window.scrollY;
 
     const resize = () => {
-      const nw = Math.ceil(window.innerWidth / PIXEL);
-      const nh = Math.ceil(window.innerHeight / PIXEL);
-      if (fish.length) {
-        // keep fish where they are, proportionally, instead of respawning them
-        fish.forEach((f) => f.spine.forEach((p) => { p.x *= nw / w; p.y *= nh / h; }));
+      dpr = Math.min(2, window.devicePixelRatio || 1);
+      W = window.innerWidth;
+      H = window.innerHeight;
+      const nw = Math.ceil(W / CELL);
+      const nh = Math.ceil(H / CELL);
+      if (fish.length) fish.forEach((f) => f.spine.forEach((p) => { p.x *= nw / gw; p.y *= nh / gh; }));
+      gw = nw;
+      gh = nh;
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
+      field.width = gw;
+      field.height = gh;
+      mask = new Float32Array(gw * gh);
+      sprites = null;
+      if (!fish.length) fish = Array.from({ length: FISH }, () => makeFish(gw, gh));
+    };
+
+    // 1 where dots may show, fading to 0 inside page content, with rounded, feathered corners
+    const buildMask = () => {
+      mask.fill(1);
+      document.querySelectorAll(CLEAR).forEach((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.bottom < -FADE_OUT || r.top > H + FADE_OUT || r.width === 0) return;
+        const x0 = Math.max(0, Math.floor((r.left - FADE_OUT) / CELL));
+        const x1 = Math.min(gw - 1, Math.ceil((r.right + FADE_OUT) / CELL));
+        const y0 = Math.max(0, Math.floor((r.top - FADE_OUT) / CELL));
+        const y1 = Math.min(gh - 1, Math.ceil((r.bottom + FADE_OUT) / CELL));
+        for (let y = y0; y <= y1; y += 1) {
+          const cy = (y + 0.5) * CELL;
+          const dy = Math.max(r.top - cy, cy - r.bottom);
+          for (let x = x0; x <= x1; x += 1) {
+            const cx = (x + 0.5) * CELL;
+            const dx = Math.max(r.left - cx, cx - r.right);
+            // signed distance to the rectangle: negative inside, rounded outside the corners
+            const d = dx > 0 || dy > 0 ? Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) : Math.max(dx, dy);
+            const m = smooth(-FADE_IN, FADE_OUT, d);
+            const k = y * gw + x;
+            if (m < mask[k]) mask[k] = m;
+          }
+        }
+      });
+    };
+
+    const render = (t) => {
+      const theme = THEMES[themeRef.current] || THEMES.light;
+      if (!sprites || spriteTheme !== theme) {
+        sprites = makeSprites(theme, dpr);
+        spriteTheme = theme;
       }
-      w = nw;
-      h = nh;
-      canvas.width = w;
-      canvas.height = h;
-      ctx.imageSmoothingEnabled = false;
-      if (!fish.length) fish = Array.from({ length: FISH }, () => makeFish(w, h));
-      // resizing a canvas clears it; with motion off nothing else would redraw the still fish
-      if (still) frame(performance.now());
+      fctx.clearRect(0, 0, gw, gh);
+      fish.forEach((f) => drawFish(fctx, f, t, theme));
+      const px = fctx.getImageData(0, 0, gw, gh).data;
+      buildMask();
+
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const tick = Math.floor(t * 3);
+      const size = CELL * dpr;
+      const stamp = (x, y, color, r) => ctx.drawImage(sprites(color, r), Math.round(x * size), Math.round(y * size));
+      for (let y = 0; y < gh; y += 1) {
+        for (let x = 0; x < gw; x += 1) {
+          const k = y * gw + x;
+          if (px[k * 4 + 3] === 0) continue; // open water: plain background
+          const m = mask[k];
+          if (m <= 0.01) continue;
+          const r = px[k * 4];
+          const g = px[k * 4 + 1];
+          const b = px[k * 4 + 2];
+          const flick = hash(x, y, tick + ((x + y) & 7));
+          if (r === 1 && g === 1 && b === 1) {
+            // halo: a sparse, shimmering ring of grey dots around the fish
+            if (flick < HALO_DENSITY * m) stamp(x, y, theme.dim, theme.round ? CELL * 0.3 : CELL * 0.34);
+            continue;
+          }
+          // koi dot; it thins out (disintegrates) where it swims under content
+          if (flick > m) continue;
+          const bayer = BAYER[(y & 3) * 4 + (x & 3)];
+          if (bayer < 0.12) stamp(x, y, theme.dim, CELL * 0.34);
+          else stamp(x, y, `rgb(${r},${g},${b})`, theme.round ? CELL * 0.44 : CELL * 0.42);
+        }
+      }
     };
 
     const frame = (now) => {
-      const dt = Math.min(0.05, (now - last) / 1000); // cap the step after a background tab
+      raf = requestAnimationFrame(frame);
+      if (now - lastDraw < 1000 / FPS) return;
+      lastDraw = now;
+      const dt = Math.min(0.08, (now - last) / 1000); // cap the step after a background tab
       last = now;
       const t = now / 1000;
-      ctx.clearRect(0, 0, w, h);
-      fish.forEach((f) => {
-        if (!still) step(f, t, dt, w, h);
-        drawFish(ctx, f, still ? 0 : t);
-      });
-      if (!still) raf = requestAnimationFrame(frame);
+      fish.forEach((f) => step(f, t, dt, gw, gh));
+      render(t);
     };
 
     // carry the fish along with the page: scrolling down drifts them up, and they wrap round
     const onScroll = () => {
       // a menu link can jump thousands of pixels; only the remainder within one pond height matters
-      const dy = (((window.scrollY - scrollY) * SCROLL_FOLLOW) / PIXEL) % (h + 48);
+      const dy = (((window.scrollY - scrollY) * SCROLL_FOLLOW) / CELL) % (gh + 48);
       scrollY = window.scrollY;
       fish.forEach((f) => {
         f.spine.forEach((p) => { p.y -= dy; });
-        wrap(f, w, h);
+        wrap(f, gw, gh);
       });
-      if (still) frame(performance.now());
+      if (still) render(0);
+    };
+
+    const onResize = () => {
+      resize();
+      render(still ? 0 : performance.now() / 1000);
     };
 
     resize();
-    window.addEventListener("resize", resize);
+    redrawRef.current = () => render(still ? 0 : performance.now() / 1000);
+    window.addEventListener("resize", onResize);
     window.addEventListener("scroll", onScroll, { passive: true });
-    if (!still) raf = requestAnimationFrame(frame);
+    if (still) render(0);
+    else raf = requestAnimationFrame(frame);
     return () => {
       cancelAnimationFrame(raf);
-      window.removeEventListener("resize", resize);
+      redrawRef.current = () => {};
+      window.removeEventListener("resize", onResize);
       window.removeEventListener("scroll", onScroll);
     };
   }, []);
