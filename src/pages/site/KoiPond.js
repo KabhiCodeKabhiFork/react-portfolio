@@ -6,6 +6,9 @@ import React, { useEffect, useRef } from "react";
 // body its swimming wave without any sprite sheets.
 
 const PIXEL = 5; // CSS pixels per canvas pixel: bigger = chunkier
+// How far the fish move when the page scrolls, relative to the page itself. 1 moves them in step
+// with the content; below 1 they lag a little, which reads as water sitting under the page.
+const SCROLL_FOLLOW = 0.8;
 const FISH = 7;
 const SEGMENTS = 11;
 const SPACING = 1.5;
@@ -86,7 +89,12 @@ const step = (f, t, dt, w, h) => {
     b.y = a.y + (dy / d) * gap;
   }
 
-  // swim off one edge, come back on the opposite one (the whole body moves, so nothing snaps)
+  wrap(f, w, h);
+};
+
+// swim off one edge, come back on the opposite one (the whole body moves, so nothing snaps)
+const wrap = (f, w, h) => {
+  const head = f.spine[0];
   const m = 24;
   let sx = 0;
   let sy = 0;
@@ -157,6 +165,7 @@ export const KoiPond = () => {
     let fish = [];
     let raf = 0;
     let last = performance.now();
+    let scrollY = window.scrollY;
 
     const resize = () => {
       const nw = Math.ceil(window.innerWidth / PIXEL);
@@ -187,12 +196,26 @@ export const KoiPond = () => {
       if (!still) raf = requestAnimationFrame(frame);
     };
 
+    // carry the fish along with the page: scrolling down drifts them up, and they wrap round
+    const onScroll = () => {
+      // a menu link can jump thousands of pixels; only the remainder within one pond height matters
+      const dy = (((window.scrollY - scrollY) * SCROLL_FOLLOW) / PIXEL) % (h + 48);
+      scrollY = window.scrollY;
+      fish.forEach((f) => {
+        f.spine.forEach((p) => { p.y -= dy; });
+        wrap(f, w, h);
+      });
+      if (still) frame(performance.now());
+    };
+
     resize();
     window.addEventListener("resize", resize);
+    window.addEventListener("scroll", onScroll, { passive: true });
     if (!still) raf = requestAnimationFrame(frame);
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener("resize", resize);
+      window.removeEventListener("scroll", onScroll);
     };
   }, []);
 
