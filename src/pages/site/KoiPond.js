@@ -10,20 +10,23 @@ const PIXEL = 5; // CSS pixels per canvas pixel: bigger = chunkier
 // with the content; below 1 they lag a little, which reads as water sitting under the page.
 const SCROLL_FOLLOW = 0.8;
 const FISH = 7;
-const SEGMENTS = 11;
-const SPACING = 1.5;
-// body radius from head to tail, in canvas pixels
-const BODY = [2.1, 2.9, 3.2, 3.2, 2.9, 2.5, 2.1, 1.7, 1.3, 1.0, 0.8];
+const SPACING = 1.35;
+// body radius from head to tail, in canvas pixels: a blunt head, widest at the shoulders,
+// then a long taper into a narrow tail stem, like a koi seen from above
+const BODY = [1.9, 2.5, 2.8, 2.9, 2.9, 2.8, 2.6, 2.4, 2.1, 1.85, 1.6, 1.35, 1.15, 0.95, 0.8, 0.7];
 
 const COLORS = {
-  outline: "#7d98dc",
+  outline: "#6f7fb6",
   white: "#ffffff",
-  blue: "#5b80dc",
-  sky: "#c3d3f6",
-  eye: "#2b3a66",
+  orange: "#f2761d",
+  blue: "#2457d6",
+  eye: "#1d2440",
 };
+// fins are thin and see-through on real koi, so they get a paler version of the fish's main colour
+const FIN = { orange: "#fbc59a", blue: "#a9bff2", white: "#e9eefb" };
 
 const rand = (a, b) => a + Math.random() * (b - a);
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
 // a filled disc made of whole pixels, one rectangle per row
 const disc = (ctx, cx, cy, r) => {
@@ -31,24 +34,39 @@ const disc = (ctx, cx, cy, r) => {
   const y0 = Math.round(cy);
   const n = Math.ceil(r);
   for (let y = -n; y <= n; y += 1) {
-    const w = Math.floor(Math.sqrt(Math.max(0, r * r - y * y)));
-    if (r * r - y * y >= 0) ctx.fillRect(x0 - w, y0 + y, 2 * w + 1, 1);
+    if (r * r - y * y < 0) continue;
+    const w = Math.floor(Math.sqrt(r * r - y * y));
+    ctx.fillRect(x0 - w, y0 + y, 2 * w + 1, 1);
   }
 };
 
-// a koi's colouring: which colour each body segment gets
-const pattern = () => {
-  const blueKoi = Math.random() < 0.4;
-  const base = blueKoi ? "blue" : "white";
-  const patch = blueKoi ? "white" : Math.random() < 0.5 ? "blue" : "sky";
-  return BODY.map((_, i) => {
-    if (i === 0) return blueKoi ? "blue" : Math.random() < 0.5 ? "blue" : "white"; // head cap
-    return Math.random() < 0.38 ? patch : base;
-  });
+// Koi markings: a base colour plus a few big, off-centre patches that run over several body
+// segments, loosely after real varieties (white with orange, white with orange and blue, etc.)
+const VARIETIES = [
+  { base: "white", patches: ["orange", "orange", "orange"] }, // kohaku: white with orange
+  { base: "white", patches: ["orange", "blue", "orange"] }, // white with orange and blue
+  { base: "orange", patches: ["blue", "white"] }, // orange with blue
+  { base: "blue", patches: ["orange", "white", "orange"] }, // blue with orange
+  { base: "white", patches: [], tancho: true }, // tancho: white with one orange spot on the head
+];
+
+const markings = () => {
+  const v = pick(VARIETIES);
+  const patches = [];
+  const count = v.patches.length ? Math.floor(rand(2, 5)) : 0;
+  for (let k = 0; k < count; k += 1) {
+    patches.push({
+      color: pick(v.patches),
+      from: Math.floor(rand(1, BODY.length - 4)),
+      len: Math.floor(rand(2, 5)),
+      side: rand(-1, 1), // which flank the patch sits on
+    });
+  }
+  return { base: v.base, patches, tancho: !!v.tancho, fin: FIN[v.base === "white" ? pick(["orange", "blue", "white"]) : v.base] };
 };
 
 const makeFish = (w, h) => {
-  const size = rand(0.75, 1.3);
+  const size = rand(0.8, 1.25);
   const x = rand(0, w);
   const y = rand(0, h);
   const heading = rand(0, Math.PI * 2);
@@ -60,11 +78,11 @@ const makeFish = (w, h) => {
     spine,
     heading,
     size,
-    speed: rand(5, 9) / size, // canvas pixels per second; small fish dart a little faster
+    speed: rand(3.5, 6) / size, // canvas pixels per second: koi glide rather than dart
     phase: rand(0, 100),
-    turnA: rand(0.15, 0.35),
-    turnB: rand(0.4, 0.7),
-    colors: pattern(),
+    turnA: rand(0.12, 0.28),
+    turnB: rand(0.35, 0.6),
+    look: markings(),
   };
 };
 
@@ -73,7 +91,7 @@ const step = (f, t, dt, w, h) => {
   const turn = Math.sin(t * f.turnA + f.phase) * 0.55 + Math.sin(t * f.turnB + f.phase * 1.7) * 0.3;
   f.heading += turn * dt;
   // the tail-beat sways the head side to side; the spine turns that into a travelling wave
-  const swim = f.heading + Math.sin(t * 5 + f.phase) * 0.35;
+  const swim = f.heading + Math.sin(t * 3.2 + f.phase) * 0.28;
   const head = f.spine[0];
   head.x += Math.cos(swim) * f.speed * dt;
   head.y += Math.sin(swim) * f.speed * dt;
@@ -95,7 +113,7 @@ const step = (f, t, dt, w, h) => {
 // swim off one edge, come back on the opposite one (the whole body moves, so nothing snaps)
 const wrap = (f, w, h) => {
   const head = f.spine[0];
-  const m = 24;
+  const m = 40;
   let sx = 0;
   let sy = 0;
   if (head.x < -m) sx = w + 2 * m;
@@ -106,50 +124,76 @@ const wrap = (f, w, h) => {
 };
 
 const drawFish = (ctx, f, t) => {
-  const { spine, size } = f;
+  const { spine, size, look } = f;
   const angleAt = (i) => {
     const a = spine[Math.max(0, i - 1)];
     const b = spine[Math.min(spine.length - 1, i + 1)];
     return Math.atan2(a.y - b.y, a.x - b.x);
   };
-  const sway = Math.sin(t * 5 + f.phase);
+  const at = (i, angle, dist) => ({
+    x: spine[i].x + Math.cos(angle) * dist * size,
+    y: spine[i].y + Math.sin(angle) * dist * size,
+  });
+  const sway = Math.sin(t * 3.2 + f.phase);
 
-  // fins: pectorals behind the head and a split tail, drawn first so the body sits on top
+  // Fins, drawn first so the body sits on top of their roots.
   const fins = [];
-  const pa = angleAt(2);
+  // big rounded pectoral fins behind the head, swept back, paddling slowly
   [-1, 1].forEach((side) => {
-    const flap = 1 + 0.4 * Math.sin(t * 3 + f.phase + side);
-    fins.push({
-      x: spine[2].x + Math.cos(pa + side * 1.9) * 3.0 * size * flap,
-      y: spine[2].y + Math.sin(pa + side * 1.9) * 3.0 * size * flap,
-      r: 1.2 * size,
+    const flap = 0.25 * Math.sin(t * 2.2 + f.phase + side);
+    const ang = angleAt(3) + side * (2.25 + flap);
+    [[2.6, 1.7], [4.0, 1.6], [5.2, 1.15]].forEach(([d, r]) => fins.push({ ...at(3, ang, d), r: r * size }));
+  });
+  // small pelvic fins mid-body
+  [-1, 1].forEach((side) => {
+    const ang = angleAt(8) + side * 2.5;
+    [[2.0, 1.0], [3.0, 0.8]].forEach(([d, r]) => fins.push({ ...at(8, ang, d), r: r * size }));
+  });
+  // long tail in two lobes; each step along a lobe lags further behind the tail-beat, so it flows
+  const lastI = spine.length - 1;
+  const back = angleAt(lastI) + Math.PI;
+  [-1, 1].forEach((side) => {
+    let x = spine[lastI].x;
+    let y = spine[lastI].y;
+    [[1.4, 1.5], [1.4, 1.6], [1.3, 1.5], [1.3, 1.3], [1.2, 1.0]].forEach(([d, r], k) => {
+      const ang = back + side * (0.32 + 0.07 * k) + sway * 0.18 * (k + 1);
+      x += Math.cos(ang) * d * size;
+      y += Math.sin(ang) * d * size;
+      fins.push({ x, y, r: r * size });
     });
   });
-  const last = spine[spine.length - 1];
-  const ta = angleAt(spine.length - 1) + Math.PI + sway * 0.5;
-  [-0.55, 0.55].forEach((spread) => {
-    fins.push({ x: last.x + Math.cos(ta + spread) * 1.8 * size, y: last.y + Math.sin(ta + spread) * 1.8 * size, r: 1.0 * size });
-    fins.push({ x: last.x + Math.cos(ta + spread) * 3.0 * size, y: last.y + Math.sin(ta + spread) * 3.0 * size, r: 0.8 * size });
-  });
 
-  // outline pass, then fill pass
+  // outlines first, then fills, so every shape gets a one-pixel rim
   ctx.fillStyle = COLORS.outline;
   fins.forEach((p) => disc(ctx, p.x, p.y, p.r + 1));
   spine.forEach((p, i) => disc(ctx, p.x, p.y, BODY[i] * size + 1));
-  ctx.fillStyle = COLORS.sky;
+
+  ctx.fillStyle = look.fin;
   fins.forEach((p) => disc(ctx, p.x, p.y, p.r));
-  for (let i = spine.length - 1; i >= 0; i -= 1) {
-    ctx.fillStyle = COLORS[f.colors[i]];
-    disc(ctx, spine[i].x, spine[i].y, BODY[i] * size);
+
+  ctx.fillStyle = COLORS[look.base];
+  spine.forEach((p, i) => disc(ctx, p.x, p.y, BODY[i] * size));
+
+  // patches: offset to one flank and kept inside the body outline
+  look.patches.forEach((pt) => {
+    ctx.fillStyle = COLORS[pt.color];
+    for (let i = pt.from; i < Math.min(BODY.length - 1, pt.from + pt.len); i += 1) {
+      const r = BODY[i] * size;
+      const side = angleAt(i) + Math.PI / 2;
+      disc(ctx, spine[i].x + Math.cos(side) * pt.side * r * 0.3, spine[i].y + Math.sin(side) * pt.side * r * 0.3, r * 0.72);
+    }
+  });
+  if (look.tancho) {
+    ctx.fillStyle = COLORS.orange;
+    disc(ctx, spine[1].x, spine[1].y, 1.3 * size);
   }
 
-  // eyes
+  // eyes on the sides of the head
   const ha = angleAt(0);
   ctx.fillStyle = COLORS.eye;
   [-1, 1].forEach((side) => {
-    const ex = spine[0].x + Math.cos(ha) * 0.8 * size + Math.cos(ha + side * Math.PI / 2) * 1.5 * size;
-    const ey = spine[0].y + Math.sin(ha) * 0.8 * size + Math.sin(ha + side * Math.PI / 2) * 1.5 * size;
-    ctx.fillRect(Math.round(ex), Math.round(ey), 1, 1);
+    const e = at(0, ha + side * 1.2, 1.7);
+    ctx.fillRect(Math.round(e.x), Math.round(e.y), 1, 1);
   });
 };
 
