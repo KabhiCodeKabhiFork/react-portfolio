@@ -48,7 +48,6 @@ const experience = [
 
 const recommendations = [
   { quote: "A fantastic grasp on AI — an excellent resource/leader that one can have in the team.", name: "Rohit Bhatia", title: "Senior Engineer, Cognition ($78B valuation) · ex Dyte (acq. by Cloudflare)" },
-  { quote: "Kartikey clears any hurdle with research-backed solutions.", name: "Drew Kirchhoff", title: "ex Product Manager, TikTok (ByteDance)" },
   { quote: "A sound engineer that embodies the vision and executes end-to-end.", name: "Samridhhi Sondhi", title: "Strategic Art Director, Sui Foundation · business partner on freelance work" },
 ];
 
